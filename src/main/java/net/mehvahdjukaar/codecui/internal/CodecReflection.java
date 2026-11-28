@@ -2,6 +2,7 @@ package net.mehvahdjukaar.codecui.internal;
 
 import com.google.gson.JsonPrimitive;
 import com.mojang.serialization.*;
+import com.mojang.serialization.codecs.KeyDispatchCodec;
 import com.mojang.serialization.codecs.OptionalFieldCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import org.jspecify.annotations.Nullable;
@@ -105,6 +106,25 @@ public final class CodecReflection {
         }
         if (keyCodec == null || codecCount != 1 || getters.size() != 2) return null;
         return new OptionalValueDispatch(keys.get(0), keys.get(1), keyCodec, getters);
+    }
+
+    public record DispatchOrElse(KeyDispatchCodec<?, ?> dispatch, MapCodec<?> fallback) {}
+
+    // NeoForgeExtraCodecs.dispatchMapOrElse is an anonymous MapCodec over a dispatchMap and a fallback, matched by its toString since the class only exists on neoforge
+    public static @Nullable DispatchOrElse detectDispatchOrElse(MapCodec<?> codec) {
+        if (!codec.getClass().getName().startsWith("net.neoforged.") || !safeToString(codec).startsWith("DispatchOrElse[")) return null;
+        KeyDispatchCodec<?, ?> dispatch = null;
+        MapCodec<?> fallback = null;
+        for (Field f : codec.getClass().getDeclaredFields()) {
+            if (Modifier.isStatic(f.getModifiers())) continue;
+            Object v = getFieldValue(f, codec);
+            if (v instanceof KeyDispatchCodec<?, ?> kd && dispatch == null) dispatch = kd;
+            else if (v instanceof MapCodec<?> m) {
+                if (fallback != null) return null;
+                fallback = m;
+            }
+        }
+        return dispatch == null || fallback == null ? null : new DispatchOrElse(dispatch, fallback);
     }
 
     // JsonOps keys are JsonPrimitive(String), whose toString() is quoted.
@@ -324,6 +344,13 @@ public final class CodecReflection {
             return;
         }
 
+        // chain nodes are plain MapDecoders, so a MapCodec here is a group(SomeMapCodec.forGetter(..)) leaf: keep it whole, its keys sit in this record
+        if (node instanceof MapCodec<?> mc) {
+            String firstKey = firstKey(mc);
+            if (firstKey != null) out.add(new RecordFieldTags.Entry(firstKey, null, mc));
+            return;
+        }
+
         for (Class<?> cls = node.getClass(); cls != null && cls != Object.class; cls = cls.getSuperclass()) {
             for (Field f : cls.getDeclaredFields()) {
                 if (Modifier.isStatic(f.getModifiers())) continue;
@@ -367,6 +394,14 @@ public final class CodecReflection {
         }
         if (isFieldDecoder(node)) return entryFromFieldDecoder(node);
         return null;
+    }
+
+    private static @Nullable String firstKey(MapCodec<?> mc) {
+        try {
+            return mc.keys(JsonOps.INSTANCE).map(CodecReflection::jsonKeyString).findFirst().orElse(null);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     private static RecordFieldTags.@Nullable Entry entryFromOptional(OptionalFieldCodec<?> opt) {

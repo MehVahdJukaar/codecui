@@ -409,6 +409,13 @@ public final class SchemaResolver implements SchemaHandler.Resolver {
             // Resolve outside the catch (see RecursiveCodec handler above).
             if (inner != null) return resolveMapCodec(inner, cache);
         }
+        // tier 3 would guess the same anyOf, but in field order. typed side goes first so it wins ties on load
+        CodecReflection.DispatchOrElse dispatchOrElse = CodecReflection.detectDispatchOrElse(codec);
+        if (dispatchOrElse != null) {
+            Schema<?> typed = resolveMapCodec(dispatchOrElse.dispatch(), cache);
+            Schema<?> fallback = resolveMapCodec(dispatchOrElse.fallback(), cache);
+            return Schema.anyOf(Schema.option(typed), Schema.option(fallback));
+        }
         // ExtraCodecs.dispatchOptionalValue (advancement criteria etc.). Not a KeyDispatchCodec, so match it structurally before tier 3 mistakes it for a scalar wrapper.
         CodecReflection.OptionalValueDispatch optionalValueDispatch = CodecReflection.detectOptionalValueDispatch(codec);
         if (optionalValueDispatch != null) {
@@ -483,7 +490,40 @@ public final class SchemaResolver implements SchemaHandler.Resolver {
                 addField(fields, opaqueField(e));
             }
         }
+        giveTypeKeyToInlineDispatch(fields);
         return new Schema.Record(Object.class, List.copyOf(fields));
+    }
+
+    // group(TYPES.fieldOf("type"), SomeDispatch.forGetter(..)) writes "type" twice: the inline dispatch owns it, so the plain field goes.
+    // A required type also means a dispatchMapOrElse never takes its fallback, so only the typed side stays
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void giveTypeKeyToInlineDispatch(List<Schema.Field<?, ?>> fields) {
+        for (int i = 0; i < fields.size(); i++) {
+            Schema.Field<?, ?> inline = fields.get(i);
+            if (!inline.inline()) continue;
+            Schema.OneOf<?> dispatch = null;
+            if (inline.schema() instanceof Schema.OneOf<?> one) dispatch = one;
+            else if (inline.schema() instanceof Schema.AnyOf<?> any) {
+                for (Schema.AnyOf.Option o : any.options()) {
+                    if (o.schema() instanceof Schema.OneOf<?> one) {
+                        dispatch = one;
+                        break;
+                    }
+                }
+            }
+            if (dispatch == null) continue;
+
+            for (int j = 0; j < fields.size(); j++) {
+                Schema.Field<?, ?> f = fields.get(j);
+                if (f.inline() || !f.name().equals(dispatch.typeField())) continue;
+                fields.remove(j);
+                if (j < i) i--;
+                if (!f.optional() && inline.schema() != dispatch) {
+                    fields.set(i, new Schema.Field(inline.name(), dispatch, inline.optional(), inline.defaultValue(), true));
+                }
+                break;
+            }
+        }
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -511,7 +551,9 @@ public final class SchemaResolver implements SchemaHandler.Resolver {
                     || mapSchema instanceof Schema.MapOf<?, ?>
                     || mapSchema instanceof Schema.DispatchedMapOf<?, ?>
                     || mapSchema instanceof Schema.AnyOf<?>;
-            addField(fields, new Schema.Field(e.name(), mapSchema, false, null, flattenable));
+            Schema.Field<?, ?> field = new Schema.Field(e.name(), mapSchema, false, null, flattenable);
+            if (flattenable) fields.add(field);
+            else addField(fields, field);
             return;
         }
         Schema<?> fieldSchema = resolveCodec((Codec) e.elementCodec(), cache);

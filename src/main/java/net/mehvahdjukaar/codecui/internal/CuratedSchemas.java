@@ -183,9 +183,11 @@ public final class CuratedSchemas {
                 Schema.option("tag", new Schema.TagId(Registries.ITEM)),
                 Schema.option("list", new Schema.ListOf<>(new Schema.ResourceId(Registries.ITEM), 1, Integer.MAX_VALUE)));
         //?}
+        // neoforge 1.21.1 patches custom ingredient types into Ingredient.CODEC (dispatchMapOrElse on "type"), inference reads those and this would hide them
+        //? if !neoforge || >=1.21.2
         SchemaCodecs.registerCompanion(Ingredient.CODEC, ingredient);
         // 1.21.2 removed CODEC_NONEMPTY; CODEC is non-empty itself now.
-        //? <1.21.2
+        //? if <1.21.2 && !neoforge
         //SchemaCodecs.registerCompanion(Ingredient.CODEC_NONEMPTY, ingredient);
     }
 }

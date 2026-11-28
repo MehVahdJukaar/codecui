@@ -3,6 +3,7 @@ package net.mehvahdjukaar.codecui.internal;
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.*;
 import net.mehvahdjukaar.codecui.EnumerableCodec;
+import net.mehvahdjukaar.codecui.Schema;
 import net.mehvahdjukaar.codecui.SchemaContext;
 import net.minecraft.core.RegistryAccess;
 
@@ -45,8 +46,13 @@ public class WrappedEnumerableCodec<A> implements Codec<A>, EnumerableCodec {
         return this.cachedValues;
     }
 
+    @SuppressWarnings({"unchecked", "rawtypes"})
     private <R> Codec<R> rewrap(Function<Codec<A>, Codec<R>> transform) {
-        return new WrappedEnumerableCodec<>(transform.apply(this.wrapped), this.valuesSupplier);
+        Codec<R> ret = new WrappedEnumerableCodec<>(transform.apply(this.wrapped), this.valuesSupplier);
+        // validate/xmap dont change the json, keep the ResourceId tag or it reads as a giant enum
+        Schema<A> tag = SchemaTags.lookup(this);
+        if (tag != null) SchemaTags.tag(ret, (Schema) tag);
+        return ret;
     }
 
     @Override

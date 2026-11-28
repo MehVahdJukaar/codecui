@@ -2,6 +2,7 @@ package net.mehvahdjukaar.codecui;
 
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
+import net.mehvahdjukaar.codecui.internal.McCompat;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.Identifier;
@@ -12,6 +13,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -151,30 +153,155 @@ public sealed interface Schema<A> {
     }
 
     /**
-     * Splices nested AnyOf options flat, collapses a single option to its own schema, and labels unlabeled options by kind ("object", "id"), numbered only when a kind repeats.
+     * Splices nested AnyOf options flat, collapses a single option to its own schema, and labels unlabeled options by what they hold ("item", "fluid tag") or else by kind ("object", "id"), numbered only when a label repeats.
      */
     @SuppressWarnings("unchecked")
     static <A> Schema<A> anyOf(List<AnyOf.Option> options) {
         ArrayList<AnyOf.Option> flat = new ArrayList<>(options.size());
         for (AnyOf.Option o : options) {
-            if (o.schema() instanceof AnyOf<?>(List<AnyOf.Option> nestedOptions)) flat.addAll(nestedOptions);
-            else flat.add(o);
+            if (o.schema() instanceof AnyOf<?>(List<AnyOf.Option> nestedOptions)) {
+                //nested auto labels get redone below, or the numbering restarts per level
+                for (AnyOf.Option n : nestedOptions) {
+                    flat.add(isAutoLabel(n) ? new AnyOf.Option(null, n.schema()) : n);
+                }
+            } else flat.add(o);
         }
         if (flat.size() == 1) return (Schema<A>) flat.getFirst().schema();
-        Map<String, Integer> kindTotals = new HashMap<>();
-        for (AnyOf.Option o : flat) {
-            if (o.label() == null) kindTotals.merge(kindName(o.schema()), 1, Integer::sum);
+        // "item | item tag | item list | <type switch>": the switch holds custom items, whatever its variants say.
+        // the label then counts as picked, so it survives being spliced into a bigger choice
+        String siblings = sharedSiblingName(flat);
+        if (siblings != null) {
+            for (int i = 0; i < flat.size(); i++) {
+                AnyOf.Option o = flat.get(i);
+                if (o.label() == null && unwrap(o.schema()) instanceof OneOf<?>) {
+                    flat.set(i, new AnyOf.Option("typed " + siblings, o.schema()));
+                }
+            }
         }
-        Map<String, Integer> kindSeen = new HashMap<>();
+        Map<String, Integer> totals = new HashMap<>();
+        for (AnyOf.Option o : flat) {
+            if (o.label() == null) totals.merge(autoLabel(o.schema()), 1, Integer::sum);
+        }
+        Map<String, Integer> seen = new HashMap<>();
         for (int i = 0; i < flat.size(); i++) {
             AnyOf.Option o = flat.get(i);
             if (o.label() != null) continue;
-            String kind = kindName(o.schema());
-            int ordinal = kindSeen.merge(kind, 1, Integer::sum);
-            boolean kindIsUnique = kindTotals.get(kind) == 1;
-            flat.set(i, new AnyOf.Option(kindIsUnique ? kind : kind + " #" + ordinal, o.schema()));
+            String label = autoLabel(o.schema());
+            int ordinal = seen.merge(label, 1, Integer::sum);
+            boolean isUnique = totals.get(label) == 1;
+            flat.set(i, new AnyOf.Option(isUnique ? label : label + " #" + ordinal, o.schema()));
         }
         return new AnyOf<>(List.copyOf(flat));
+    }
+
+    private static @Nullable String sharedSiblingName(List<AnyOf.Option> options) {
+        String shared = null;
+        boolean hasSwitch = false;
+        for (AnyOf.Option o : options) {
+            if (unwrap(o.schema()) instanceof OneOf<?>) {
+                hasSwitch = true;
+                continue;
+            }
+            String name = contentName(o.schema(), 0);
+            if (name == null) return null;
+            name = baseName(name);
+            if (shared != null && !shared.equals(name)) return null;
+            shared = name;
+        }
+        return hasSwitch ? shared : null;
+    }
+
+    private static Schema<?> unwrap(Schema<?> schema) {
+        for (int i = 0; i < 4 && schema instanceof Ref<?> ref && ref.target() != null; i++) schema = ref.target();
+        return schema;
+    }
+
+    private static boolean isAutoLabel(AnyOf.Option o) {
+        String label = o.label();
+        if (label == null) return true;
+        String auto = autoLabel(o.schema());
+        return label.equals(auto) || (label.startsWith(auto + " #") && label.substring(auto.length() + 2).chars().allMatch(Character::isDigit));
+    }
+
+    private static String autoLabel(Schema<?> schema) {
+        String name = contentName(schema, 0);
+        return name != null ? name : kindName(schema);
+    }
+
+    // what an option holds, read off registry ids: "item", "fluid tag". Null when nothing says
+    private static @Nullable String contentName(Schema<?> schema, int depth) {
+        if (depth > 3) return null;
+        return switch (schema) {
+            case ResourceId(var registry) when registry != null -> registryName(registry);
+            case TagId(var registry, var hashed) when registry != null -> registryName(registry) + " tag";
+            case Ref<?> ref when ref.target() != null -> contentName(ref.target(), depth + 1);
+            // an either(item registry, any id) reads as its first, specific option
+            case AnyOf<?> any -> {
+                for (AnyOf.Option o : any.options()) {
+                    String name = contentName(o.schema(), depth + 1);
+                    if (name != null) yield name;
+                }
+                yield null;
+            }
+            case ListOf<?> list -> {
+                String name = contentName(list.element(), depth + 1);
+                yield name == null ? null : name + " list";
+            }
+            case Record<?> rec -> recordContentName(rec, depth);
+            case OneOf<?> one -> typedContentName(one, depth);
+            default -> null;
+        };
+    }
+
+    // the name most variants agree on: fluid ingredient types mostly hold fluids, so "typed fluid"
+    private static @Nullable String typedContentName(OneOf<?> one, int depth) {
+        Map<String, Integer> votes = new TreeMap<>();
+        for (Schema<?> variant : one.variants().values()) {
+            String name = contentName(variant, depth + 1);
+            if (name != null) votes.merge(baseName(name), 1, Integer::sum);
+        }
+        String best = null;
+        int most = 0;
+        for (var e : votes.entrySet()) {
+            if (e.getValue() > most) {
+                best = e.getKey();
+                most = e.getValue();
+            }
+        }
+        return best == null ? null : "typed " + best;
+    }
+
+    private static String baseName(String name) {
+        if (name.startsWith("typed ")) name = name.substring(6);
+        if (name.endsWith(" list")) name = name.substring(0, name.length() - 5);
+        if (name.endsWith(" tag")) name = name.substring(0, name.length() - 4);
+        return name;
+    }
+
+    // {"id": "minecraft:water", "amount": 250} is a fluid, {"item": {...}} an item, {"fluid_tag": ..., "amount": 1} a fluid tag
+    private static @Nullable String recordContentName(Record<?> rec, int depth) {
+        String only = null;
+        int named = 0;
+        for (Field<?, ?> f : rec.fields()) {
+            switch (f.name()) {
+                case "id", "item", "fluid", "block", "entity", "type" -> {
+                    String name = contentName(f.schema(), depth + 1);
+                    if (name != null) return name;
+                }
+                default -> {}
+            }
+            if (f.optional()) continue;
+            String name = contentName(f.schema(), depth + 1);
+            if (name != null) {
+                named++;
+                only = name;
+            }
+        }
+        return named == 1 ? only : null;
+    }
+
+    private static String registryName(ResourceKey<? extends Registry<?>> registry) {
+        return McCompat.keyId(registry).getPath().replace('_', ' ').replace('/', ' ');
     }
 
     /** Short human word for a schema's kind, used for anyOf auto-labels. */
