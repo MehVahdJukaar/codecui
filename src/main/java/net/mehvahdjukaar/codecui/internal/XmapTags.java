@@ -16,19 +16,39 @@ public final class XmapTags {
 
     public static void putCodec(Codec<?> wrapped, Codec<?> inner) {
         if (wrapped == null || inner == null || wrapped == inner) return;
+        TagCarrier carrier = TagCarrier.of(wrapped);
+        if (carrier != null) {
+            carrier.codecui$setTag(TagCarrier.INNER, inner);
+            return;
+        }
         CODEC_INNER.put(wrapped, new WeakReference<>(inner));
     }
 
     public static void putMap(MapCodec<?> wrapped, MapCodec<?> inner) {
         if (wrapped == null || inner == null || wrapped == inner) return;
+        TagCarrier carrier = TagCarrier.of(wrapped);
+        if (carrier != null) {
+            carrier.codecui$setTag(TagCarrier.INNER, inner);
+            return;
+        }
         MAP_INNER.put(wrapped, new WeakReference<>(inner));
     }
 
     public static @Nullable Codec<?> getCodec(Codec<?> wrapped) {
-        return wrapped == null ? null : WeakTags.deref(CODEC_INNER.get(wrapped));
+        if (wrapped == null) return null;
+        TagCarrier carrier = TagCarrier.of(wrapped);
+        if (carrier != null) {
+            return carrier.codecui$getTag(TagCarrier.INNER) instanceof Codec<?> inner ? inner : null;
+        }
+        return WeakTags.deref(CODEC_INNER.get(wrapped));
     }
 
     public static @Nullable MapCodec<?> getMap(MapCodec<?> wrapped) {
-        return wrapped == null ? null : WeakTags.deref(MAP_INNER.get(wrapped));
+        if (wrapped == null) return null;
+        TagCarrier carrier = TagCarrier.of(wrapped);
+        if (carrier != null) {
+            return carrier.codecui$getTag(TagCarrier.INNER) instanceof MapCodec<?> inner ? inner : null;
+        }
+        return WeakTags.deref(MAP_INNER.get(wrapped));
     }
 }

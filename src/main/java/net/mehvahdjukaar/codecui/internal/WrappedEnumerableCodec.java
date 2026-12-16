@@ -7,13 +7,16 @@ import net.mehvahdjukaar.codecui.Schema;
 import net.mehvahdjukaar.codecui.SchemaContext;
 import net.minecraft.core.RegistryAccess;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
 // Wraps a codec as an EnumerableCodec; the values map is recomputed when the registries change.
-public class WrappedEnumerableCodec<A> implements Codec<A>, EnumerableCodec {
+public class WrappedEnumerableCodec<A> implements Codec<A>, EnumerableCodec, TagCarrier {
+    private Object @Nullable [] codecuiTags;
     private final Codec<A> wrapped;
     private final Supplier<Map<String, ?>> valuesSupplier;
     private Map<String, ?> cachedValues = null;
@@ -88,5 +91,16 @@ public class WrappedEnumerableCodec<A> implements Codec<A>, EnumerableCodec {
     @Override
     public Codec<A> promotePartial(Consumer<String> onError) {
         return rewrap(wrapped -> wrapped.promotePartial(onError));
+    }
+
+    @Override
+    public @Nullable Object codecui$getTag(int slot) {
+        Object[] tags = this.codecuiTags;
+        return tags == null ? null : tags[slot];
+    }
+
+    @Override
+    public void codecui$setTag(int slot, Object value) {
+        this.codecuiTags = TagCarrier.store(this.codecuiTags, slot, value);
     }
 }

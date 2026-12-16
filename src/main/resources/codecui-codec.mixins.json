@@ -6,7 +6,8 @@
   "mixins": [
     "CodecXmapMixin",
     "LateBoundIdMapperMixin",
-    "MapCodecXmapMixin"
+    "MapCodecXmapMixin",
+    "CodecTagCarrierMixin"
   ],
   "client": [
   ],

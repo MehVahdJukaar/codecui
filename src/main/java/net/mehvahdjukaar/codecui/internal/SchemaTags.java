@@ -14,23 +14,37 @@ public final class SchemaTags {
 
     public static <A> void tag(Codec<A> codec, Schema<A> schema) {
         if (codec == null || schema == null) return;
+        TagCarrier carrier = TagCarrier.of(codec);
+        if (carrier != null) {
+            carrier.codecui$setTag(TagCarrier.SCHEMA, schema);
+            return;
+        }
         CODEC_SCHEMAS.put(codec, schema);
     }
 
     public static <A> void tag(MapCodec<A> codec, Schema<A> schema) {
         if (codec == null || schema == null) return;
+        TagCarrier carrier = TagCarrier.of(codec);
+        if (carrier != null) {
+            carrier.codecui$setTag(TagCarrier.SCHEMA, schema);
+            return;
+        }
         MAP_CODEC_SCHEMAS.put(codec, schema);
     }
 
     @SuppressWarnings("unchecked")
     public static <A> Schema<A> lookup(Codec<A> codec) {
         if (codec == null) return null;
+        TagCarrier carrier = TagCarrier.of(codec);
+        if (carrier != null) return (Schema<A>) carrier.codecui$getTag(TagCarrier.SCHEMA);
         return (Schema<A>) CODEC_SCHEMAS.get(codec);
     }
 
     @SuppressWarnings("unchecked")
     public static <A> Schema<A> lookupMap(MapCodec<A> codec) {
         if (codec == null) return null;
+        TagCarrier carrier = TagCarrier.of(codec);
+        if (carrier != null) return (Schema<A>) carrier.codecui$getTag(TagCarrier.SCHEMA);
         return (Schema<A>) MAP_CODEC_SCHEMAS.get(codec);
     }
 }
