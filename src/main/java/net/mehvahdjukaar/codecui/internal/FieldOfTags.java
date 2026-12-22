@@ -22,11 +22,20 @@ public final class FieldOfTags {
     public static void put(MapCodec<?> wrapped, String name, Codec<?> innerCodec, boolean optional,
                            @Nullable Object defaultValue) {
         if (wrapped == null || innerCodec == null) return;
+        TagCarrier carrier = TagCarrier.of(wrapped);
+        if (carrier != null) {
+            carrier.codecui$setTag(TagCarrier.FIELD, new Entry(name, innerCodec, optional, defaultValue));
+            return;
+        }
         ENTRIES.put(wrapped, new Stored(name, new WeakReference<>(innerCodec), optional, defaultValue));
     }
 
     public static @Nullable Entry get(MapCodec<?> wrapped) {
         if (wrapped == null) return null;
+        TagCarrier carrier = TagCarrier.of(wrapped);
+        if (carrier != null) {
+            return carrier.codecui$getTag(TagCarrier.FIELD) instanceof Entry entry ? entry : null;
+        }
         Stored stored = ENTRIES.get(wrapped);
         if (stored == null) return null;
         Codec<?> inner = stored.innerCodec().get();

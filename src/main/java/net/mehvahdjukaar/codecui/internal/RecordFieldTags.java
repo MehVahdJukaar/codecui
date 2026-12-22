@@ -38,7 +38,7 @@ public final class RecordFieldTags {
 
     public static void single(RecordCodecBuilder<?, ?> builder, String name, Codec<?> fieldCodec) {
         if (builder == null || fieldCodec == null) return;
-        TAGS.put(builder, List.of(new Stored(name, new WeakReference<>(fieldCodec), null)));
+        setBuilderTags(builder, List.of(new Entry(name, fieldCodec, null)));
     }
 
     // Field name comes from the MapCodec's keys(); without one the field just resolves Opaque.
@@ -46,7 +46,7 @@ public final class RecordFieldTags {
         if (builder == null || mapCodec == null) return;
         String name = extractFirstKey(mapCodec);
         if (name == null) return;
-        TAGS.put(builder, List.of(new Stored(name, null, new WeakReference<>(mapCodec))));
+        setBuilderTags(builder, List.of(new Entry(name, null, mapCodec)));
     }
 
     private static @Nullable String extractFirstKey(MapCodec<?> mapCodec) {
@@ -63,20 +63,20 @@ public final class RecordFieldTags {
     // Instance.map hook: the Applicative ap5..ap16 defaults pipe the accumulated position through map.
     public static void copy(RecordCodecBuilder<?, ?> from, RecordCodecBuilder<?, ?> to) {
         if (from == null || to == null || from == to) return;
-        List<Stored> v = TAGS.get(from);
-        if (v != null && !v.isEmpty()) TAGS.put(to, v);
+        List<Entry> v = builderTags(from);
+        if (v != null && !v.isEmpty()) setBuilderTags(to, v);
     }
 
     public static void concat(RecordCodecBuilder<?, ?> result, RecordCodecBuilder<?, ?>... inputs) {
         if (result == null) return;
-        ArrayList<Stored> merged = new ArrayList<>();
+        ArrayList<Entry> merged = new ArrayList<>();
         for (RecordCodecBuilder<?, ?> in : inputs) {
             if (in == null) continue;
-            List<Stored> sub = TAGS.get(in);
+            List<Entry> sub = builderTags(in);
             if (sub != null) merged.addAll(sub);
         }
         if (!merged.isEmpty()) {
-            TAGS.put(result, List.copyOf(merged));
+            setBuilderTags(result, List.copyOf(merged));
         }
     }
 
@@ -85,14 +85,50 @@ public final class RecordFieldTags {
 
     public static void transferBuilt(RecordCodecBuilder<?, ?> builder, MapCodec<?> result) {
         if (builder == null || result == null) return;
-        List<Stored> entries = TAGS.get(builder);
+        List<Entry> entries = builderTags(builder);
         if (entries == null || entries.isEmpty()) return;
-        BUILT_TAGS.put(result, entries);
+        TagCarrier carrier = TagCarrier.of(result);
+        if (carrier != null) {
+            carrier.codecui$setTag(TagCarrier.RECORD, entries);
+        } else {
+            BUILT_TAGS.put(result, toStored(entries));
+        }
     }
 
     public static @Nullable List<Entry> getBuilt(MapCodec<?> result) {
         if (result == null) return null;
-        List<Stored> stored = BUILT_TAGS.get(result);
+        TagCarrier carrier = TagCarrier.of(result);
+        if (carrier != null) return castEntries(carrier.codecui$getTag(TagCarrier.RECORD));
+        return fromStored(BUILT_TAGS.get(result));
+    }
+
+    private static @Nullable List<Entry> builderTags(RecordCodecBuilder<?, ?> builder) {
+        TagCarrier carrier = TagCarrier.of(builder);
+        if (carrier != null) return castEntries(carrier.codecui$getTag(TagCarrier.RECORD));
+        return fromStored(TAGS.get(builder));
+    }
+
+    private static void setBuilderTags(RecordCodecBuilder<?, ?> builder, List<Entry> entries) {
+        TagCarrier carrier = TagCarrier.of(builder);
+        if (carrier != null) {
+            carrier.codecui$setTag(TagCarrier.RECORD, entries);
+        } else {
+            TAGS.put(builder, toStored(entries));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static @Nullable List<Entry> castEntries(@Nullable Object tag) {
+        return tag instanceof List<?> list ? (List<Entry>) list : null;
+    }
+
+    private static List<Stored> toStored(List<Entry> entries) {
+        List<Stored> stored = new ArrayList<>(entries.size());
+        for (Entry entry : entries) stored.add(Stored.of(entry));
+        return List.copyOf(stored);
+    }
+
+    private static @Nullable List<Entry> fromStored(@Nullable List<Stored> stored) {
         if (stored == null) return null;
         List<Entry> entries = new ArrayList<>(stored.size());
         for (Stored s : stored) {
