@@ -9,6 +9,7 @@ import net.minecraft.core.RegistryAccess;
 
 import org.jspecify.annotations.Nullable;
 
+import java.lang.ref.WeakReference;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -96,11 +97,13 @@ public class WrappedEnumerableCodec<A> implements Codec<A>, EnumerableCodec, Tag
     @Override
     public synchronized @Nullable Object codecui$getTag(int slot) {
         Object[] tags = this.codecuiTags;
-        return tags == null ? null : tags[slot];
+        Object tag = tags == null ? null : tags[slot];
+        return tag instanceof WeakReference<?> ref ? ref.get() : tag;
     }
 
     @Override
     public synchronized void codecui$setTag(int slot, Object value) {
-        this.codecuiTags = TagCarrier.store(this.codecuiTags, slot, value);
+        this.codecuiTags = TagCarrier.store(this.codecuiTags, slot,
+                slot == TagCarrier.INNER ? new WeakReference<>(value) : value);
     }
 }

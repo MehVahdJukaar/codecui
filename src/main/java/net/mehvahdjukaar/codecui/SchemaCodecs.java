@@ -72,7 +72,7 @@ public final class SchemaCodecs {
 
     /**
      * Hand-crafted schema for one codec instance; wins over inference wherever that codec shows up.
-     * The codec is held weakly but the schema strongly, so a per-instance codec must not appear inside its own schema (Opaque over it, Custom widget bound to it) or it is never collected.
+     * The schema may sit in a map that holds it strongly and the codec weakly, so a per-instance codec must not appear inside its own schema (Opaque over it, Custom widget bound to it) or it may never be collected.
      */
     public static <A> void registerCompanion(Codec<A> codec, Schema<A> schema) {
         SchemaTags.tag(codec, schema);
