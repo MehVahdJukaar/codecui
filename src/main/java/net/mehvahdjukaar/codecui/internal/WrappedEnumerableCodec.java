@@ -94,13 +94,13 @@ public class WrappedEnumerableCodec<A> implements Codec<A>, EnumerableCodec, Tag
     }
 
     @Override
-    public @Nullable Object codecui$getTag(int slot) {
+    public synchronized @Nullable Object codecui$getTag(int slot) {
         Object[] tags = this.codecuiTags;
         return tags == null ? null : tags[slot];
     }
 
     @Override
-    public void codecui$setTag(int slot, Object value) {
+    public synchronized void codecui$setTag(int slot, Object value) {
         this.codecuiTags = TagCarrier.store(this.codecuiTags, slot, value);
     }
 }

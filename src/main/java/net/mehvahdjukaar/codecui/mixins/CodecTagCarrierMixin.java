@@ -16,13 +16,13 @@ public abstract class CodecTagCarrierMixin implements TagCarrier {
     private Object @Nullable [] codecui$tags;
 
     @Override
-    public @Nullable Object codecui$getTag(int slot) {
+    public synchronized @Nullable Object codecui$getTag(int slot) {
         Object[] tags = this.codecui$tags;
         return tags == null ? null : tags[slot];
     }
 
     @Override
-    public void codecui$setTag(int slot, Object value) {
+    public synchronized void codecui$setTag(int slot, Object value) {
         this.codecui$tags = TagCarrier.store(this.codecui$tags, slot, value);
     }
 }

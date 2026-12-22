@@ -40,7 +40,6 @@ public interface RegistryByNameCodecMixin<T> {
 
     @ModifyReturnValue(method = "referenceHolderWithLifecycle", at = @At("RETURN"))
     private Codec<T> codecui$tagReferenceHolderWithLifecycle(Codec<T> wrapped) {
-        codecui$tagResourceId(wrapped);
         Codec<T> enumerable = new WrappedEnumerableCodec<>(wrapped, () -> {
             Map<String, T> valuesById = new HashMap<>();
             this.entrySet().forEach(entry -> valuesById.put(McCompat.keyId(entry.getKey()).toString(), entry.getValue()));
